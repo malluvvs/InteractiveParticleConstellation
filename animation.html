@@ -1,0 +1,361 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Interactive Particle Constellation</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            overflow: hidden;
+            background: #0a0a0f;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+        }
+
+        canvas {
+            display: block;
+            position: fixed;
+            top: 0;
+            left: 0;
+        }
+
+        .overlay {
+            position: fixed;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            text-align: center;
+            pointer-events: none;
+            z-index: 10;
+            mix-blend-mode: difference;
+        }
+
+        .title {
+            font-size: clamp(2rem, 8vw, 6rem);
+            font-weight: 100;
+            letter-spacing: 0.2em;
+            color: #fff;
+            text-transform: uppercase;
+            opacity: 0;
+            animation: fadeInUp 2s ease-out forwards;
+            text-shadow: 0 0 40px rgba(255,255,255,0.3);
+        }
+
+        .subtitle {
+            font-size: clamp(0.8rem, 2vw, 1.2rem);
+            color: #888;
+            margin-top: 1rem;
+            letter-spacing: 0.3em;
+            opacity: 0;
+            animation: fadeInUp 2s ease-out 0.5s forwards;
+        }
+
+        .controls {
+            position: fixed;
+            bottom: 30px;
+            left: 50%;
+            transform: translateX(-50%);
+            display: flex;
+            gap: 20px;
+            z-index: 20;
+            opacity: 0;
+            animation: fadeIn 2s ease-out 1s forwards;
+        }
+
+        .btn {
+            background: rgba(255,255,255,0.05);
+            border: 1px solid rgba(255,255,255,0.1);
+            color: #fff;
+            padding: 12px 24px;
+            cursor: pointer;
+            border-radius: 30px;
+            font-size: 0.9rem;
+            letter-spacing: 0.1em;
+            transition: all 0.3s ease;
+            backdrop-filter: blur(10px);
+            text-transform: uppercase;
+        }
+
+        .btn:hover {
+            background: rgba(255,255,255,0.15);
+            border-color: rgba(255,255,255,0.3);
+            transform: translateY(-2px);
+            box-shadow: 0 10px 30px rgba(0,0,0,0.3);
+        }
+
+        @keyframes fadeInUp {
+            from {
+                opacity: 0;
+                transform: translateY(30px);
+            }
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+
+        @keyframes fadeIn {
+            from { opacity: 0; }
+            to { opacity: 1; }
+        }
+
+        .mode-indicator {
+            position: fixed;
+            top: 30px;
+            right: 30px;
+            color: rgba(255,255,255,0.5);
+            font-size: 0.8rem;
+            letter-spacing: 0.2em;
+            z-index: 20;
+        }
+    </style>
+</head>
+<body>
+    <canvas id="canvas"></canvas>
+    
+    <div class="overlay">
+        <h1 class="title">Constellation</h1>
+        <p class="subtitle">Move your cursor to interact</p>
+    </div>
+
+    <div class="mode-indicator" id="modeText">MODE: ORBITAL</div>
+
+    <div class="controls">
+        <button class="btn" onclick="changeMode('orbit')">Orbital</button>
+        <button class="btn" onclick="changeMode('swarm')">Swarm</button>
+        <button class="btn" onclick="changeMode('wave')">Wave</button>
+        <button class="btn" onclick="changeColor()">Shift Color</button>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d');
+        
+        let width, height;
+        let particles = [];
+        let mouse = { x: null, y: null, radius: 150 };
+        let animationId;
+        let mode = 'orbit';
+        let hue = 0;
+        let time = 0;
+
+        // Resize handling
+        function resize() {
+            width = canvas.width = window.innerWidth;
+            height = canvas.height = window.innerHeight;
+        }
+        window.addEventListener('resize', resize);
+        resize();
+
+        // Mouse tracking
+        window.addEventListener('mousemove', (e) => {
+            mouse.x = e.clientX;
+            mouse.y = e.clientY;
+        });
+
+        window.addEventListener('mouseleave', () => {
+            mouse.x = null;
+            mouse.y = null;
+        });
+
+        // Touch support
+        window.addEventListener('touchmove', (e) => {
+            mouse.x = e.touches[0].clientX;
+            mouse.y = e.touches[0].clientY;
+        });
+
+        class Particle {
+            constructor() {
+                this.reset();
+            }
+
+            reset() {
+                this.x = Math.random() * width;
+                this.y = Math.random() * height;
+                this.size = Math.random() * 2 + 1;
+                this.baseX = this.x;
+                this.baseY = this.y;
+                this.density = (Math.random() * 30) + 1;
+                this.angle = Math.random() * Math.PI * 2;
+                this.velocity = Math.random() * 0.5 + 0.2;
+                this.distance = Math.random() * 100 + 50;
+                this.life = Math.random() * 100;
+            }
+
+            update() {
+                this.life += 0.01;
+                
+                if (mode === 'orbit') {
+                    // Orbital mode - particles circle around mouse
+                    let centerX = mouse.x || width / 2;
+                    let centerY = mouse.y || height / 2;
+                    
+                    let dx = centerX - this.x;
+                    let dy = centerY - this.y;
+                    let distance = Math.sqrt(dx * dx + dy * dy);
+                    
+                    if (distance < 300) {
+                        this.angle += this.velocity * 0.05;
+                        let targetX = centerX + Math.cos(this.angle) * this.distance;
+                        let targetY = centerY + Math.sin(this.angle) * this.distance;
+                        
+                        this.x += (targetX - this.x) * 0.05;
+                        this.y += (targetY - this.y) * 0.05;
+                    } else {
+                        this.x += (this.baseX - this.x) * 0.02;
+                        this.y += (this.baseY - this.y) * 0.02;
+                    }
+                } 
+                else if (mode === 'swarm') {
+                    // Swarm mode - particles follow mouse with flocking behavior
+                    if (mouse.x != null) {
+                        let dx = mouse.x - this.x;
+                        let dy = mouse.y - this.y;
+                        let distance = Math.sqrt(dx * dx + dy * dy);
+                        
+                        if (distance < 200) {
+                            let forceDirectionX = dx / distance;
+                            let forceDirectionY = dy / distance;
+                            let force = (200 - distance) / 200;
+                            let directionX = forceDirectionX * force * this.density * 0.6;
+                            let directionY = forceDirectionY * force * this.density * 0.6;
+                            
+                            this.x += directionX;
+                            this.y += directionY;
+                        }
+                    }
+                    
+                    // Return to base slowly
+                    this.x += (this.baseX - this.x) * 0.03;
+                    this.y += (this.baseY - this.y) * 0.03;
+                }
+                else if (mode === 'wave') {
+                    // Wave mode - sine wave motion
+                    this.angle += 0.02;
+                    let waveY = Math.sin(this.x * 0.01 + time) * 50;
+                    let waveX = Math.cos(this.y * 0.01 + time) * 30;
+                    
+                    if (mouse.x != null) {
+                        let dx = mouse.x - this.x;
+                        let dy = mouse.y - this.y;
+                        let dist = Math.sqrt(dx * dx + dy * dy);
+                        if (dist < 200) {
+                            waveY += (mouse.y - this.y) * 0.1;
+                        }
+                    }
+                    
+                    this.y = this.baseY + waveY;
+                    this.x = this.baseX + waveX;
+                }
+
+                // Boundary check
+                if (this.x < 0 || this.x > width || this.y < 0 || this.y > height) {
+                    this.reset();
+                }
+            }
+
+            draw() {
+                let color = `hsl(${hue + (this.x / width) * 60}, 70%, 60%)`;
+                
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.size, 0, Math.PI * 2);
+                ctx.fillStyle = color;
+                ctx.fill();
+                
+                // Glow effect
+                ctx.shadowBlur = 15;
+                ctx.shadowColor = color;
+            }
+        }
+
+        function init() {
+            particles = [];
+            let numberOfParticles = Math.min((width * height) / 9000, 150);
+            for (let i = 0; i < numberOfParticles; i++) {
+                particles.push(new Particle());
+            }
+        }
+
+        function connect() {
+            let opacityValue = 1;
+            for (let a = 0; a < particles.length; a++) {
+                for (let b = a; b < particles.length; b++) {
+                    let dx = particles[a].x - particles[b].x;
+                    let dy = particles[a].y - particles[b].y;
+                    let distance = dx * dx + dy * dy;
+
+                    if (distance < (width/7) * (height/7)) {
+                        opacityValue = 1 - (distance / 20000);
+                        let strokeColor = `hsla(${hue + (particles[a].x / width) * 60}, 70%, 60%, ${opacityValue * 0.5})`;
+                        
+                        ctx.strokeStyle = strokeColor;
+                        ctx.lineWidth = 1;
+                        ctx.beginPath();
+                        ctx.moveTo(particles[a].x, particles[a].y);
+                        ctx.lineTo(particles[b].x, particles[b].y);
+                        ctx.stroke();
+                    }
+                }
+            }
+        }
+
+        function animate() {
+            ctx.fillStyle = 'rgba(10, 10, 15, 0.1)';
+            ctx.fillRect(0, 0, width, height);
+            
+            ctx.shadowBlur = 0;
+            time += 0.01;
+            
+            for (let i = 0; i < particles.length; i++) {
+                particles[i].update();
+                particles[i].draw();
+            }
+            
+            connect();
+            
+            // Slowly shift hue
+            hue += 0.2;
+            
+            animationId = requestAnimationFrame(animate);
+        }
+
+        // Control functions
+        window.changeMode = function(newMode) {
+            mode = newMode;
+            document.getElementById('modeText').textContent = `MODE: ${newMode.toUpperCase()}`;
+            
+            // Reset particles for smooth transition
+            particles.forEach(p => {
+                p.baseX = p.x;
+                p.baseY = p.y;
+            });
+        };
+
+        window.changeColor = function() {
+            hue += 60;
+        };
+
+        // Initialize
+        init();
+        animate();
+
+        // Click to explode particles
+        window.addEventListener('click', (e) => {
+            particles.forEach(p => {
+                let dx = p.x - e.clientX;
+                let dy = p.y - e.clientY;
+                let dist = Math.sqrt(dx * dx + dy * dy);
+                if (dist < 200) {
+                    p.x += dx * 0.5;
+                    p.y += dy * 0.5;
+                }
+            });
+        });
+    </script>
+</body>
+</html>
